@@ -81,6 +81,14 @@ npx skills add https://github.com/onlyLT/wow-gongwen-writing --skill wow-gongwen
 
 **③ 手动放进 skills 目录**：下载 / 克隆本仓库后，把整个目录放进你的 agent 的 skills 加载路径即可——如Claude Code 放进 `~/.claude/skills`目录下，重启后自然触发；其他 Agent Skills 兼容平台放进各自对应的路径。
 
+**④ 作为 DeepSeek Harness（dsh）插件安装**：在 dsh 的**插件 → 添加插件**里粘贴本仓库地址，或在命令行执行：
+
+```bash
+dsh plugin --profile web add https://github.com/onlyLT/wow-gongwen-writing
+```
+
+本仓库声明了 `dsh.bundle`，装好即挂载，技能直接以 `wow-gongwen-writing` 出现在技能目录里，**无需**再放进 `~/.dsh/skills`（放在那里的同名用户技能优先级更高）。插件是零依赖手写 ESM，从 Git 安装不需要放行 `allowBuilds`。
+
 > 核心写作能力**零依赖**，任何 Agent Skills 兼容 harness 都能跑（导出 Word 是可选能力，见下）。安装后技能触发名为 `wow-gongwen-writing`。
 
 ### 2️⃣ 三种常见用法

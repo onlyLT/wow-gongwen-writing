@@ -1,0 +1,7 @@
+# Composition layer for this bundle: mounted when a profile lists this package
+# (dsh plugin add wow-gongwen-writing, or the profile's bundles list). The row
+# references the package by name so Node module resolution finds the installed
+# code, and the id is the name the plugin manager shows for it.
+- insert:
+    - id: wow-gongwen-writing
+      name: wow-gongwen-writing

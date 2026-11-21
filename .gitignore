@@ -14,3 +14,7 @@ Thumbs.db
 
 # 本地打包快照（分发包见上级目录 dist/）
 SKILL.zip
+
+# Node（DSH 插件入口的契约测试）
+node_modules/
+*.tgz
