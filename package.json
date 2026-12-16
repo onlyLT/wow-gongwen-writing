@@ -1,6 +1,6 @@
 {
   "name": "wow-gongwen-writing",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "DeepSeek Harness plugin that registers the 公文写作（政府口径） skill: statutory and routine Chinese government documents, GB/T 9704-2012 layout checks, and a .docx exporter.",
   "type": "module",
   "main": "index.js",
@@ -20,7 +20,8 @@
     "agents"
   ],
   "scripts": {
-    "test": "node --test test/"
+    "test": "node --test",
+    "test:dsh": "node integration/dsh-compat.js"
   },
   "keywords": [
     "dsh",
@@ -42,7 +43,8 @@
     "url": "https://github.com/onlyLT/wow-gongwen-writing/issues"
   },
   "engines": {
-    "node": "^22.19.0 || >=24.0.0"
+    "node": "^22.19.0 || >=24.0.0",
+    "dsh": "^0.0.1-rc.1 || ^0.1.0-rc.2 || ^0.2.0-rc.1 || ^0.3.0-alpha.1"
   },
   "dsh": {
     "bundle": {
@@ -50,7 +52,11 @@
     }
   },
   "peerDependencies": {
-    "@deepseek-ai/cordis": "^4.0.1",
-    "@deepseek-ai/dsh-skill": "^0.1.0-rc.6 || >=0.2.0-rc.2 <0.3.0-0"
+    "@deepseek-ai/cordis": "^4.0.1-rc.1",
+    "@deepseek-ai/dsh-skill": "^0.0.1-rc.1 || ^0.1.0-rc.2 || ^0.2.0-rc.1 || ^0.3.0-alpha.1"
+  },
+  "peerDependenciesMeta": {
+    "@deepseek-ai/cordis": { "optional": true },
+    "@deepseek-ai/dsh-skill": { "optional": true }
   }
 }

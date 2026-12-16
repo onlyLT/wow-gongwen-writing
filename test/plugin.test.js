@@ -4,7 +4,7 @@
  * provider that does not honour the registry contract, and a cited resource
  * that is not actually in the package.
  *
- * Run with `node --test test/`. No dependency install is required: the module
+ * Run with `npm test`. No dependency install is required: the module
  * has no runtime dependencies, so the tests exercise exactly what ships.
  */
 
@@ -96,4 +96,10 @@ test('package.json declares the bundle patch the plugin manager mounts', () => {
   assert.ok(existsSync(join(RESOURCE_DIR, 'cordis.patch.yml')), 'the declared patch file must exist')
   const patch = read(join(RESOURCE_DIR, 'cordis.patch.yml'))
   assert.match(patch, new RegExp(`name: ${pkg.name}`, 'u'))
+})
+
+test('new and legacy DSH installers see the same compatibility range', () => {
+  const pkg = JSON.parse(read(join(RESOURCE_DIR, 'package.json')))
+  assert.ok(pkg.engines.dsh)
+  assert.equal(pkg.engines.dsh, pkg.peerDependencies['@deepseek-ai/dsh-skill'])
 })

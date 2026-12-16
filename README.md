@@ -87,7 +87,20 @@ npx skills add https://github.com/onlyLT/wow-gongwen-writing --skill wow-gongwen
 dsh plugin --profile web add https://github.com/onlyLT/wow-gongwen-writing
 ```
 
-本仓库声明了 `dsh.bundle`，装好即挂载，技能直接以 `wow-gongwen-writing` 出现在技能目录里，**无需**再放进 `~/.dsh/skills`（放在那里的同名用户技能优先级更高）。插件是零依赖手写 ESM，从 Git 安装不需要放行 `allowBuilds`。
+安装后重启 `dsh web`，在技能目录中查找 `wow-gongwen-writing`。如果已从 Git 安装旧版，可在插件管理器中更新，或重新执行上面的命令。无需手动复制到 `~/.dsh/skills`，该目录下的同名技能会优先加载。插件使用 Node 内置模块，从 Git 安装无需放行 `allowBuilds`。
+
+**dsh 兼容性**　插件 v0.3.1 已在 dsh `0.3.0-rc.2` 验证安装和 Web 配置加载，并用 12 个版本的官方技能注册器测试了技能发现、正文读取和卸载，覆盖 `0.0.1-rc.1` 至 `0.3.0-rc.2`。插件沿用原有技能内容，未声明支持 dsh 0.4 及以上版本。
+
+<details>
+<summary>开发者如何复测 dsh 兼容性</summary>
+
+运行 `npm test` 可在不安装依赖的情况下检查插件。集成测试使用本机 dsh 的官方版本检查器和注册器，首个参数为含有 `node_modules/@deepseek-ai/dsh-app-boot` 和 `@deepseek-ai/dsh-skill` 的安装目录。可追加多个旧版测试目录，每个目录分别安装对应版本的 `@deepseek-ai/dsh-skill` 和配套的 Cordis。
+
+```bash
+npm run test:dsh -- /path/to/dsh/app /path/to/old-registry
+```
+
+</details>
 
 > 核心写作能力**零依赖**，任何 Agent Skills 兼容 harness 都能跑（导出 Word 是可选能力，见下）。安装后技能触发名为 `wow-gongwen-writing`。
 
