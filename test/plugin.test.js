@@ -100,6 +100,6 @@ test('package.json declares the bundle patch the plugin manager mounts', () => {
 
 test('new and legacy DSH installers see the same compatibility range', () => {
   const pkg = JSON.parse(read(join(RESOURCE_DIR, 'package.json')))
-  assert.ok(pkg.engines.dsh)
+  assert.equal(pkg.engines.dsh, '>=0.0.1-rc.1')
   assert.equal(pkg.engines.dsh, pkg.peerDependencies['@deepseek-ai/dsh-skill'])
 })

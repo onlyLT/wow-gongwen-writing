@@ -16,10 +16,14 @@ delete legacy.engines
 // The current installer prefers engines.dsh. Older installers only check peers.
 for (const pkg of [manifest, legacy]) {
   assert.equal(evaluatePluginCompatibility(pkg), undefined)
-  for (const version of ['0.0.1-rc.1', '0.1.0-rc.6', '0.1.7-rc.2', '0.2.0-rc.1', '0.2.2-rc.5', '0.3.0-rc.2']) {
+  // Future versions exercise the installer's range check only, not the runtime API.
+  for (const version of [
+    '0.0.1-rc.1', '0.1.0-rc.6', '0.1.7-rc.2', '0.2.0-rc.1', '0.2.2-rc.5',
+    '0.3.0-rc.2', '0.4.0-rc.1', '1.0.0', '2.0.0',
+  ]) {
     assert.equal(evaluatePluginCompatibility(pkg, {}, version), undefined, version)
   }
-  assert.ok(evaluatePluginCompatibility(pkg, {}, '0.4.0-rc.1'))
+  assert.ok(evaluatePluginCompatibility(pkg, {}, '0.0.1-rc.0'))
 }
 
 for (const root of roots) {

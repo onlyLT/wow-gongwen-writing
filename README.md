@@ -81,15 +81,17 @@ npx skills add https://github.com/onlyLT/wow-gongwen-writing --skill wow-gongwen
 
 **③ 手动放进 skills 目录**：下载 / 克隆本仓库后，把整个目录放进你的 agent 的 skills 加载路径即可——如Claude Code 放进 `~/.claude/skills`目录下，重启后自然触发；其他 Agent Skills 兼容平台放进各自对应的路径。
 
-**④ 作为 DeepSeek Harness（dsh）插件安装**：在 dsh 的**插件 → 添加插件**里粘贴本仓库地址，或在命令行执行：
+**④ 作为 DeepSeek Harness（dsh）插件安装**。在 dsh 的**插件 → 添加插件**里输入 npm 包名 `wow-gongwen-writing`，或执行以下命令。
 
 ```bash
-dsh plugin --profile web add https://github.com/onlyLT/wow-gongwen-writing
+dsh plugin --profile web add wow-gongwen-writing
 ```
 
-安装后重启 `dsh web`，在技能目录中查找 `wow-gongwen-writing`。如果已从 Git 安装旧版，可在插件管理器中更新，或重新执行上面的命令。无需手动复制到 `~/.dsh/skills`，该目录下的同名技能会优先加载。插件使用 Node 内置模块，从 Git 安装无需放行 `allowBuilds`。
+若 [npm](https://www.npmjs.com/package/wow-gongwen-writing) 仅显示占位版本 `0.0.0-stage`，或需要直接安装仓库最新版，可使用 `dsh plugin --profile web add https://github.com/onlyLT/wow-gongwen-writing`。
 
-**dsh 兼容性**　插件 v0.3.1 已在 dsh `0.3.0-rc.2` 验证安装和 Web 配置加载，并用 12 个版本的官方技能注册器测试了技能发现、正文读取和卸载，覆盖 `0.0.1-rc.1` 至 `0.3.0-rc.2`。插件沿用原有技能内容，未声明支持 dsh 0.4 及以上版本。
+安装后重启 `dsh web`，在技能目录中查找 `wow-gongwen-writing`。GitHub 来源的更新提示可能显示提交哈希。两种方式任选其一，无需再复制到 `~/.dsh/skills`，该目录下的同名技能会优先加载。
+
+**dsh 兼容性**　从插件 v0.3.2 起，`engines.dsh` 和 `@deepseek-ai/dsh-skill` 的版本要求统一为 `>=0.0.1-rc.1`，不设上限。已在 dsh `0.3.0-rc.2` 验证安装和 Web 配置加载，并用 12 个版本的官方技能注册器测试了技能发现、正文读取和卸载，覆盖 `0.0.1-rc.1` 至 `0.3.0-rc.2`。后续版本可以通过版本检查，实际兼容性取决于宿主是否保留技能注册接口。
 
 <details>
 <summary>开发者如何复测 dsh 兼容性</summary>
