@@ -19,7 +19,7 @@ for (const pkg of [manifest, legacy]) {
   // Future versions exercise the installer's range check only, not the runtime API.
   for (const version of [
     '0.0.1-rc.1', '0.1.0-rc.6', '0.1.7-rc.2', '0.2.0-rc.1', '0.2.2-rc.5',
-    '0.3.0-rc.2', '0.4.0-rc.1', '1.0.0', '2.0.0',
+    '0.3.0-rc.2', '0.4.0', '1.0.0', '2.0.0',
   ]) {
     assert.equal(evaluatePluginCompatibility(pkg, {}, version), undefined, version)
   }

@@ -76,11 +76,16 @@ test('every resource the body cites is packaged', () => {
 
 test('the packaged references, templates and exporter are all present', () => {
   assert.deepEqual(readdirSync(join(RESOURCE_DIR, 'references')).sort(), [
+    'argument-and-logic.md',
+    'audience-and-scenario.md',
     'craft-principles.md',
     'export-docx-notes.md',
     'format-gbt9704.md',
+    'material-analysis.md',
     'negative-checklist.md',
+    'policy-verification.md',
     'style-and-diction.md',
+    'substantive-review.md',
     'wenzhong-handbook.md',
     'xingwen-rules.md',
   ])

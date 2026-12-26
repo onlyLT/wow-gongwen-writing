@@ -1,11 +1,8 @@
-﻿# Agent interface contract for wow-gongwen-writing
-# Aligns with SKILL.md router. Keep in sync when SKILL.md changes.
-
-# —— 跨平台打包契约（cross_packager 必需）——
+# 跨平台打包接口。兼容性配置沿用原适配器，按目标平台处理技能发现。
 interface:
   display_name: "公文写作（政府口径）"
-  short_description: "中国体制内公文起草：法定公文+事务性材料，先出大纲再逐段填，可导出 GB/T 9704 版式 Word"
-  default_prompt: "用 wow-gongwen-writing 帮我起草一份【文种，如通知/请示/报告/专报】：先判文种与行文方向、出大纲让我确认，再逐段填成稿并做版式与行文规则校验；需要时导出为 Word。"
+  short_description: "按办文用途起草和核稿，核对权限、事实与政策条件，支持公文 Word 排版"
+  default_prompt: "请用 $wow-gongwen-writing 根据可用的非敏感材料，判断办文方式，按用途起草并指出影响使用的待核事项。"
 compatibility:
   canonical_format: "agent-skills"
   adapter_targets: ["openai", "claude", "generic", "vscode"]
@@ -26,64 +23,63 @@ compatibility:
     generic: "neutral-source; export_docx optional, else deliver markdown"
     vscode: "agent-skills-source-with-vscode-notes; export_docx optional"
 
+
 skill: wow-gongwen-writing
-version: 0.3.0
-mode: production            # 团队可复用；非 governed（政治终审仍由人把关）
+version: "0.4.0"
+mode: production
 owner: 用户（体制内文秘/办公室）
 review_cadence: 需求驱动
 
 job: >
-  将零散要点、领导意图、素材，起草为规范得体的政府口径公文（法定公文 + 事务性材料）；
-  或对已有稿走"诊断（P0/P1/P2 分级）→修改→通读复核"的改稿/润色分支。
+  根据用途选择起草、整理、改稿、核稿、咨询或排版，先判断材料使用边界、行文必要性与权限。
+  按需分析素材、查政策、组织论证、实质核稿和导出。
 
 inputs:
-  - name: 文种意图
-    desc: 要写什么（不确定则由 skill 依意图推荐）
+  - name: 委托与用途
+    desc: 办理目标、读者、所需输出及修改范围，可从请求推断
     required: true
   - name: 行文要素
-    desc: 发文机关 / 主送机关 / 行文方向（上行·下行·平行）
-    required: true
-  - name: 事由与诉求
-    desc: 核心事项、目的、依据文件
-    required: true
-  - name: 关键事实与数据
-    desc: 时间、地点、数字、落款；缺则以 【待补：xx】 占位
+    desc: 正式行文时按事权、发文机关和受文机关判定文种及行文方向
+    required: false
+  - name: 材料
+    desc: 只使用获准处理的资料，识别事实、口径、原始时点及政策出处
     required: false
 
 output_contract:
-  - stage: 大纲     # 默认先出
-    produces: 标题（发文机关+事由+文种）+ 分层骨架；停下等用户确认
-  - stage: 成稿
-    produces: 起草说明（纠正/取舍/推定，有才写）+ 完整正文（▍版式位置标签）
-  - stage: 校验清单
-    produces: 版式/行文规则/政治性/风险点逐条 + 须核实项 + 三类占位符汇总（关键项标★）
-  - stage: 改稿诊断
-    produces: P0/P1/P2 诊断表 + ≤3 个待确认问题；用户说"直接改"时连同修改稿一次交付
+  - stage: 起草与整理
+    produces: 默认直接交付可复制正文，必要时指出影响办理的待核项。复杂取舍或用户要求时先交提纲
+  - stage: 改稿与核稿
+    produces: 按授权范围给修改稿或分级意见。局部修改直接给所需片段
+  - stage: 排版与交付
+    produces: 按需导出 Word，回读内容，说明实际检查范围及未完成事项
 
 out_of_scope:
-  - 党委/纪检/组织/宣传强政治口径专稿的政治终审（可起草，须人把关）
-  - 法律文书、合同、判决书
-  - 对外新闻通稿、营销文案
-  - 涉密、重大决策表述的保密与核稿把关（提示交本单位核稿人）
+  - 涉密或敏感材料在非涉密模型中处理
+  - 政治终审、保密审查、法定审核、签发和发布
+  - 专业法律文书、合同和新闻营销文案
 
 references:
-  - references/wenzhong-handbook.md       # 文种手册（起草前必读对应条目）
-  - references/xingwen-rules.md           # 行文关系判定与行文规则（条例第十三～十七条）
-  - references/format-gbt9704.md          # GB/T 9704-2012 版式要素与特定格式
-  - references/style-and-diction.md       # 政府口径文风与用语
-  - references/negative-checklist.md      # 成稿前负面清单自查
-  - references/craft-principles.md        # 写作内功：标题/谋篇/造句法则、语言十弊、改稿七步与P0/P1/P2
-  - references/export-docx-notes.md       # 导出 Word 操作手册（第 6 步前必读）
+  - references/argument-and-logic.md
+  - references/audience-and-scenario.md
+  - references/craft-principles.md
+  - references/export-docx-notes.md
+  - references/format-gbt9704.md
+  - references/material-analysis.md
+  - references/negative-checklist.md
+  - references/policy-verification.md
+  - references/style-and-diction.md
+  - references/substantive-review.md
+  - references/wenzhong-handbook.md
+  - references/xingwen-rules.md
 templates:
   - templates/fading-gongwen-skeletons.md
   - templates/shiwu-material-skeletons.md
 scripts:
-  - path: scripts/export_docx.py    # 通用公文→docx（JSON 驱动，任意文种）
-    deps: scripts/requirements.txt  # python-docx
+  - path: scripts/export_docx.py
+    deps: scripts/requirements.txt
 
 gates:
-  - 文种与行文方向判定（硬项：方向/文种错即卡）
-  - GB/T 9704 版式要素齐全与写法规范
-  - 行文规则（一文一事·单主送·报告不夹带请示·部门不向下级政府发指令等；用户指定的违规结构直接纠正）
-  - 事实不杜撰（已发生的事实与数据只用【待补】占位，【示意·待核】仅限代拟的设计性内容）
-  - 政治性表述准确、重大表述提示人工终审
+  - 先核材料可用性，涉及正式行文核必要性、职权、审批及协商条件
+  - 保留原始口径和决定程度，关键事项待补，核准政策条件，限制推断
+  - 依场景检查文种、论证、可执行性和适用格式，区分条文、惯例与建议
+  - Word 核对字段、正文与附件，内容回读和页面检查分别说明

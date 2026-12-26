@@ -1,15 +1,25 @@
 {
   "name": "wow-gongwen-writing",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "owner": "用户（体制内文秘/办公室）",
   "status": "active",
   "maturity_tier": "production",
   "lifecycle_stage": "workflow",
-  "target_platforms": ["claude", "agent-skills-compatible"],
-  "components": ["references", "templates", "agents", "scripts"],
+  "target_platforms": [
+    "claude",
+    "agent-skills-compatible"
+  ],
+  "components": [
+    "references",
+    "templates",
+    "agents",
+    "scripts"
+  ],
   "based_on": "yao-meta-skill v1.1.0",
   "standards": [
     "《党政机关公文处理工作条例》(2012)",
-    "GB/T 9704-2012 党政机关公文格式"
+    "GB/T 9704-2012 党政机关公文格式",
+    "《整治形式主义为基层减负若干规定》(2024)",
+    "《政务领域人工智能大模型部署应用指引》(2025)"
   ]
 }

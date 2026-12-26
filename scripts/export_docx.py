@@ -6,14 +6,14 @@ export_docx.py — 通用公文 → Word(.docx) 导出器（GB/T 9704-2012 近�
 （通知/请示/报告/批复/函/意见/纪要 + 专报/简报/总结/方案/讲话稿…）。
 
 用法：
-    python export_docx.py spec.json                 # 输出到 spec 里的 output
-    python export_docx.py spec.json -o 目标.docx    # 覆盖输出路径
-    python export_docx.py --demo demo.json          # 写一份示例 JSON 供参考
+    uv run --with python-docx python export_docx.py spec.json
+    uv run --with python-docx python export_docx.py --strict spec.json -o 目标.docx
+    uv run --with python-docx python export_docx.py --demo demo.json
 
 页面（按 GB/T 9704-2012）：A4；天头 37mm、订口 28mm，版心 156mm×225mm；
 文档网格每页 22 行、每行 28 字；正文仿宋_GB2312 三号，行距固定 28.95 磅。
 
-JSON 规格（所有字段可选，缺省即不出该要素）：
+JSON 规格（按需提供要素，互斥字段只能选一项，示意注释和省略号须移除）：
 {
   "output": "outputs/xxx.docx",           // 输出路径（-o 可覆盖）
 
@@ -37,16 +37,16 @@ JSON 规格（所有字段可选，缺省即不出该要素）：
                                            //   超过一行时用 \\n 手动断行：词意完整、排成梯形或菱形
   "zhusong": "金华市财政局：",             // 主送机关（标题下空一行，顶格，末尾全角冒号）
   "body": [ ... ],                         // 正文块，见下
-  "fujian": ["附件名称一", "附件名称二"],   // 附件说明（正文下空一行、左空二字；1 个不编号，
-                                           //   多个自动编 1. 2.；名称后不加标点）
+  "fujian": ["附件名称一", "附件名称二"],   // 可省略，按 attachments 生成。只有说明时视为另附
   "chuxi": "王某某、李某某",                // 纪要出席人员（黑体"出席："+ 仿宋名单，回行对齐）
   "liexi": "…", "qingjia": "…",            // 纪要列席、请假人员（同上）
   "seal": true,                            // 是否加盖印章，决定署名与日期的排法（默认 true）
   "signoff_name": "武义县财政局",           // 发文机关署名
   "signoff_date": "2026年7月2日",          // 成文日期（阿拉伯数字，月日不编虚位）
   "fuzhu": "（联系人：李四　电话：0579-…）", // 附注（成文日期下一行，左空二字，加圆括号）
-  "attachments": [                         // 附件正文（另面编排，排在版记之前）
-    {"label": "附件1", "title": "附件标题", "body": [ ...同正文块... ]}
+  "attachments": [                         // 按顺序列明，label 自动生成
+    {"title": "附件名称一", "body": [ ...同正文块... ]},
+    {"kind": "external", "title": "附件名称二"}
   ],
 
   // —— 版记（浮动表格，固定在最后一页版心底部）——
@@ -67,11 +67,23 @@ JSON 规格（所有字段可选，缺省即不出该要素）：
   {"h2": "（一）…", "text": "..."}  二级标题（楷体三号）+ 可选同段正文
   {"h3": "1.…", "text": "..."}      三级标题（仿宋三号加粗）+ 可选同段正文
   {"plain": "...", ...}            自由行，可带 align/font/size/bold/color/no_indent/line
-  {"pagebreak": true}              分页
+  {"pagebreak": true}              单独分页，不与其他内容混用
+  h1、h2、h3 至多一个，plain 与 text/各级标题互斥。自由行 align 为
+  left/center/right/justify，color 为 red/black，size、line 为正数（磅），
+  font 为字体名，bold、no_indent 为布尔值。
   标题与正文同段（run-on）时，标题末尾须带句号，如 {"h1": "一、总体要求。", "text": "…"}。
   文本中的 \\n 会变成段内换行。
 
-字体缺省（GB/T 9704 标准层级，经实际发文核校）：标题=方正小标宋简体二号加粗，
+附件规则：
+  attachments 每项 kind 可选，默认 ordinary（合订）。title 为名称，body 为正文块列表。
+  external 表示另附，只写 title，不生成附件页。issued 表示被印发或转发的文件，
+  另面排标题和正文，不编号、不列附件说明。普通附件和另附共用一套顺序。
+  fujian 可为名称列表或单条字符串。与 attachments 同给时，须逐项对应非 issued 项，
+  可据此补齐省略的附件标题。标题手动换行不影响比对。单附件页标“附件”，
+  多附件页标“附件1”“附件2”等。仅 ordinary 可显式传 label，须与自动编号一致。
+  单附件兼容旧规格的“附件1”，输出时改为“附件”。名称末尾的句号、分号、逗号会去掉。
+
+脚本默认字体（品牌、加粗和西文字体是实现选择）：标题=方正小标宋简体二号加粗，
 一级标题=黑体三号，二级标题=楷体_GB2312 三号，三级标题=仿宋_GB2312 三号加粗，
 正文/附注=仿宋_GB2312 三号，发文机关标志=方正小标宋简体加粗（红）。可在 fonts 里
 覆盖任一层级（需本机已安装；未安装时 Word 会自动替换，不影响生成）。
@@ -81,12 +93,22 @@ Times New Roman（fonts.latin 可覆盖），汉字与中文标点仍用该层�
 
 不产出的要素：印章（署名与日期已按有无印章的国标位置留好，章由办公室加盖）、
 版记前空白页的页码处理、联合行文的多机关标志与多印章、信函格式与命令格式版头。
-未知字段会在 stderr 打印 "WARNING: unknown key(s)" 并忽略——编 spec 时不要臆造字段名。
+建议加 --strict，顶层未知字段也按错误处理。兼容模式下顶层未知字段会在 stderr
+打印 "WARNING: unknown key(s)" 并忽略，出现告警须核对重跑。
+嵌套未知字段、重复键、类型或对应关系错误会中止。命令行先保存临时文件，
+回读核对已识别字段的文字和顺序后替换目标文件。此检查不涉及实际分页或内容审定。
 
-依赖：python-docx（pip install python-docx）
+依赖：python-docx>=1.0
 """
-import sys, json, argparse, os
+import argparse
+import json
+import os
+import re
+import sys
+import tempfile
+from zipfile import BadZipFile
 from docx import Document
+from docx.opc.exceptions import PackageNotFoundError
 from docx.shared import Pt, Mm, RGBColor
 from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_TAB_ALIGNMENT, WD_BREAK
 from docx.oxml.ns import qn
@@ -119,12 +141,184 @@ KNOWN_KEYS = {
     "signoff_date", "fuzhu", "attachments", "chaosong", "fensong", "yinfa_org",
     "yinfa_date", "page_number", "fonts",
 }
-KNOWN_BLOCK_KEYS = {"text", "h1", "h2", "h3", "plain", "align", "font", "size", "bold",
-                    "color", "no_indent", "line", "pagebreak"}
+BOOL_KEYS = {"red_line", "seal", "page_number"}
+HEADINGS = ("h1", "h2", "h3")
+PLAIN_STYLE = {"align", "font", "size", "bold", "color", "no_indent", "line"}
+KNOWN_BLOCK_KEYS = PLAIN_STYLE | {"text", *HEADINGS, "plain", "pagebreak"}
+ILLEGAL_XML = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]")
 
 
 def warn(msg):                                # ASCII：Windows 管道输出走 GBK，中文会乱码
     print("WARNING:", msg, file=sys.stderr)
+
+
+def load_spec(stream):
+    """Preserve object pairs until duplicate JSON keys can be reported with their path."""
+    class Pairs(list):
+        pass
+
+    def unpack(value, path):
+        if isinstance(value, Pairs):
+            result = {}
+            for key, item in value:
+                member = f"{path}.{key}" if path else key
+                if key in result:
+                    raise ValueError(f"{member} 重复字段")
+                result[key] = unpack(item, member)
+            return result
+        if isinstance(value, list):
+            return [unpack(v, f"{path}[{i}]") for i, v in enumerate(value)]
+        return value
+
+    return unpack(json.load(stream, object_pairs_hook=Pairs), "")
+
+
+def check_object(value, path, allowed=None):
+    if not isinstance(value, dict):
+        raise ValueError(f"{path} 应为对象")
+    if allowed is not None:
+        for key in value:
+            if key not in allowed:
+                raise ValueError(f"{path}.{key} 未知字段")
+
+
+def check_text(value, path, required=False):
+    if not isinstance(value, str) or ILLEGAL_XML.search(value):
+        raise ValueError(f"{path} 应为不含非法 XML 字符的字符串")
+    if required and not value.strip():
+        raise ValueError(f"{path} 不能为空")
+
+
+def check_blocks(blocks, path):
+    if not isinstance(blocks, list):
+        raise ValueError(f"{path} 应为正文块数组")
+    for index, block in enumerate(blocks):
+        loc = f"{path}[{index}]"
+        check_object(block, loc, KNOWN_BLOCK_KEYS)
+        for key, value in block.items():
+            field = f"{loc}.{key}"
+            if key in {"pagebreak", "bold", "no_indent"}:
+                if not isinstance(value, bool):
+                    raise ValueError(f"{field} 应为布尔值")
+            elif key in {"size", "line"}:
+                if type(value) not in (int, float) or not 0 < value < float("inf"):
+                    raise ValueError(f"{field} 应为有效的正数磅值")
+            else:
+                check_text(value, field, required=key == "font")
+        if "align" in block and block["align"] not in ALIGN:
+            raise ValueError(f"{loc}.align 应为 left/center/right/justify")
+        if "color" in block and block["color"] not in ("red", "black"):
+            raise ValueError(f"{loc}.color 应为 red/black")
+        if block.get("pagebreak"):
+            if len(block) != 1:
+                raise ValueError(f"{loc}.pagebreak 分页应独立成块，文字另起一块")
+            continue
+        heads = [key for key in HEADINGS if key in block]
+        if len(heads) > 1:
+            raise ValueError(f"{loc}.{heads[1]} 不能与 {heads[0]} 同时使用")
+        if "plain" in block:
+            if "text" in block or heads:
+                raise ValueError(f"{loc}.plain 不能与 text 或标题混用")
+        else:
+            for style in block:
+                if style in PLAIN_STYLE:
+                    raise ValueError(f"{loc}.{style} 仅可用于 plain 块")
+            if "text" not in block and not heads:
+                raise ValueError(f"{loc} 缺少正文、标题、自由行或分页")
+
+
+def attachment_name(value, path):
+    check_text(value, path)
+    name = value.strip().rstrip("。；;，,").rstrip()
+    if not name:
+        raise ValueError(f"{path} 缺少附件名称")
+    return name
+
+
+def one_line(name):
+    return re.sub(r"[ \t　]*[\r\n]+[ \t　]*", "", name)
+
+
+def prepare_attachments(spec):
+    """Bind descriptions and pages to the same ordered list, without mutating input."""
+    names = spec.get("fujian", [])
+    if isinstance(names, str):
+        names = [names] if names else []
+    if not isinstance(names, list):
+        raise ValueError("fujian 应为名称数组或单个名称字符串")
+    names = [one_line(attachment_name(v, f"fujian[{i}]")) for i, v in enumerate(names)]
+    entries = spec.get("attachments", [])
+    if not isinstance(entries, list):
+        raise ValueError("attachments 应为数组")
+    if not entries:                          # 旧规格只列附件说明，另附正文
+        return names, []
+
+    for i, item in enumerate(entries):
+        loc = f"attachments[{i}]"
+        check_object(item, loc, {"kind", "label", "title", "body"})
+        kind = item.get("kind", "ordinary")
+        if kind not in ("ordinary", "external", "issued"):
+            raise ValueError(f"{loc}.kind 应为 ordinary/external/issued")
+        if kind != "ordinary" and "label" in item:
+            raise ValueError(f"{loc}.label 仅合订附件可指定")
+        if kind == "external" and "body" in item:
+            raise ValueError(f"{loc}.body 另附件不排正文，需合订请改为 ordinary")
+        check_blocks(item.get("body", []), f"{loc}.body")
+
+    count = sum(att.get("kind") != "issued" for att in entries)
+    if "fujian" in spec and len(names) != count:
+        raise ValueError(f"fujian 与 attachments 数量不符，应含 {count} 项（含 external，不含 issued）")
+    descriptions, pages = [], []
+    for i, item in enumerate(entries):
+        loc = f"attachments[{i}]"
+        kind = item.get("kind", "ordinary")
+        num = len(descriptions) + 1
+        listed = names[num - 1] if names and kind != "issued" else ""
+        title = attachment_name(item.get("title", listed), f"{loc}.title")
+        if kind != "issued":
+            if listed and one_line(title) != listed:
+                raise ValueError(f"{loc}.title 与 fujian[{num - 1}] 标题或顺序不符")
+            descriptions.append(one_line(title))
+        if kind == "external":
+            continue
+        label = "" if kind == "issued" else ("附件" if count == 1 else f"附件{num}")
+        if "label" in item:
+            check_text(item["label"], f"{loc}.label")
+            supplied = "".join(item["label"].split())
+            if supplied != label and not (count == 1 and supplied == "附件1"):
+                raise ValueError(f"{loc}.label 编号不符，应为“{label}”或省略")
+        pages.append({"source": loc, "label": label, "title": title, "body": item.get("body", [])})
+    return descriptions, pages
+
+
+def prepare_spec(spec, *, strict=False):
+    check_object(spec, "$")
+    unknown = set(spec) - KNOWN_KEYS
+    if unknown:
+        if strict:
+            raise ValueError("顶层未知字段：" + ", ".join(sorted(unknown)))
+        warn("unknown key(s) %s ignored -- see the JSON contract in this script's docstring" % sorted(unknown))
+    for key in sorted(KNOWN_KEYS.intersection(spec) - {"fonts", "body", "fujian", "attachments"}):
+        if key in BOOL_KEYS:
+            if not isinstance(spec[key], bool):
+                raise ValueError(f"{key} 应为布尔值")
+        else:
+            check_text(spec[key], key)
+    for first, second in (("red_header", "brief_header"), ("chaosong", "fensong")):
+        if spec.get(first) and spec.get(second):
+            raise ValueError(f"{first} 与 {second} 只能选一项")
+    fonts = spec.get("fonts", {})
+    check_object(fonts, "fonts", DEFAULT_FONTS)
+    for key, font in fonts.items():
+        check_text(font, f"fonts.{key}", required=True)
+    check_blocks(spec.get("body", []), "body")
+    names, pages = prepare_attachments(spec)
+    normalized = dict(spec, fujian=names, attachments=pages)
+    if spec.get("signer"):
+        signer = re.sub(r"^\s*签发人[：:]", "", spec["signer"]).strip()
+        check_text(signer, "signer", required=True)
+        normalized["signer"] = signer
+    return normalized
 
 
 def em_width(s):
@@ -290,7 +484,7 @@ def build_header(doc, spec, fonts):
         add_run(last, spec.get("issuer_left", "") + "\t" + spec.get("issuer_right", ""),
                 fonts["body"])
 
-    signer = (spec.get("signer") or "").replace("签发人：", "").replace("签发人:", "").strip()
+    signer = spec.get("signer")
     if spec.get("wenhao") or signer:
         if spec.get("red_header"):
             blank(doc, 2)                     # 发文字号在发文机关标志下空二行
@@ -312,9 +506,6 @@ def build_header(doc, spec, fonts):
 
 def render_blocks(doc, blocks, fonts):
     for blk in blocks:
-        unknown = set(blk) - KNOWN_BLOCK_KEYS
-        if unknown:
-            warn("unknown body-block key(s) %s ignored" % sorted(unknown))
         if blk.get("pagebreak"):
             doc.add_paragraph().add_run().add_break(WD_BREAK.PAGE)
             continue
@@ -326,7 +517,7 @@ def render_blocks(doc, blocks, fonts):
             add_run(p, blk["plain"], blk.get("font", fonts["body"]),
                     size, blk.get("bold", False), color)
             continue
-        head_key = next((k for k in ("h1", "h2", "h3") if k in blk), None)
+        head_key = next((k for k in HEADINGS if k in blk), None)
         if head_key:
             p = new_para(doc, "justify", first_indent=2)
             add_run(p, blk[head_key], fonts[head_key], bold=(head_key == "h3"))
@@ -337,16 +528,15 @@ def render_blocks(doc, blocks, fonts):
             add_run(p, blk["text"], fonts["body"])
 
 
-def render_title(doc, text, fonts):
+def render_title(doc, text, fonts, new_page=False):
     p = new_para(doc, "center", line=36, snap=False)
+    if new_page:
+        p.paragraph_format.page_break_before = True
     add_run(p, text, fonts["title"], 22, True)
 
 
 def render_fujian(doc, items, fonts):
     """附件说明：正文下空一行、左空二字；回行与附件名称首字对齐。"""
-    if isinstance(items, str):
-        items = [items]
-    items = [i.rstrip("。；;，,") for i in (items or []) if i]
     if not items:
         return
     blank(doc)
@@ -356,6 +546,9 @@ def render_fujian(doc, items, fonts):
         return
     for n, name in enumerate(items, 1):
         p = new_para(doc, "justify")
+        if n < len(items):
+            # 尽量保持整组说明同页。末项与署名、日期的衔接由 render_signoff 处理。
+            p.paragraph_format.keep_with_next = True
         if n == 1:
             set_ind(p, left=5.75, hanging=3.75)
             add_run(p, "附件：%d.%s" % (n, name), fonts["body"])
@@ -474,12 +667,13 @@ def render_banji(doc, spec, fonts):
 
 
 def build(spec):
+    return _build_document(prepare_spec(spec))
+
+
+def _build_document(spec):
     fonts = dict(DEFAULT_FONTS); fonts.update(spec.get("fonts", {}))
     global LATIN_FONT
     LATIN_FONT = fonts["latin"]
-    unknown = set(spec) - KNOWN_KEYS
-    if unknown:
-        warn("unknown key(s) %s ignored -- see the JSON contract in this script's docstring" % sorted(unknown))
 
     doc = Document()
     setup_page(doc, fonts, spec.get("page_number", True))
@@ -505,41 +699,138 @@ def build(spec):
         p = new_para(doc, "justify", first_indent=2)
         add_run(p, spec["fuzhu"], fonts["body"])
 
-    for att in spec.get("attachments", []):
-        doc.add_paragraph().add_run().add_break(WD_BREAK.PAGE)
-        p = new_para(doc, "left")             # "附件"及序号：黑体，版心左上第一行顶格
-        add_run(p, att.get("label", "附件"), fonts["h1"])
-        blank(doc)
-        if att.get("title"):                  # 附件标题居中于第三行
-            render_title(doc, att["title"], fonts)
+    for att in spec["attachments"]:
+        if att["label"]:
+            # 直接让页标在新页首行开始，避免独立分页段占用附件第一行。
+            p = new_para(doc, "left")
+            p.paragraph_format.page_break_before = True
+            add_run(p, att["label"], fonts["h1"])
             blank(doc)
-        render_blocks(doc, att.get("body", []), fonts)
+        render_title(doc, att["title"], fonts, new_page=not att["label"])
+        blank(doc)
+        render_blocks(doc, att["body"], fonts)
 
     render_banji(doc, spec, fonts)
     return doc
 
 
+def _expected_blocks(blocks, path):
+    for i, block in enumerate(blocks):
+        text = "".join(block.get(k, "") for k in (*HEADINGS, "text", "plain"))
+        if text:
+            yield f"{path}[{i}]", text
+
+
+def _expected_paragraphs(spec):
+    """Independent content projection to catch omissions, swaps and repeated text loss."""
+    for key in ("fenhao", "miji", "jinji", "red_header", "brief_header", "issue_no"):
+        if spec.get(key):
+            yield key, spec[key]
+    if spec.get("issuer_left") or spec.get("issuer_right"):
+        yield "issuer_left/issuer_right", spec.get("issuer_left", "") + "\t" + spec.get("issuer_right", "")
+    if spec.get("signer"):
+        yield "wenhao/signer", spec.get("wenhao", "") + "\t签发人：" + spec["signer"]
+    elif spec.get("wenhao"):
+        yield "wenhao", spec["wenhao"]
+    for key in ("title", "zhusong"):
+        if spec.get(key):
+            yield key, spec[key]
+    yield from _expected_blocks(spec.get("body", []), "body")
+    for i, name in enumerate(spec["fujian"]):
+        prefix = "附件：" if i == 0 else ""
+        number = f"{i + 1}." if len(spec["fujian"]) > 1 else ""
+        yield f"fujian[{i}]", prefix + number + name
+    for key, label in (("chuxi", "出席"), ("liexi", "列席"), ("qingjia", "请假")):
+        if spec.get(key):
+            yield key, label + "：" + spec[key]
+    for key in ("signoff_name", "signoff_date", "fuzhu"):
+        if spec.get(key):
+            yield key, spec[key]
+    for att in spec["attachments"]:
+        loc = att["source"]
+        if att["label"]:
+            yield loc + ".label", att["label"]
+        yield loc + ".title", att["title"]
+        yield from _expected_blocks(att["body"], loc + ".body")
+
+
+def _expected_banji(spec):
+    for key, label in (("chaosong", "抄送"), ("fensong", "分送")):
+        if spec.get(key):
+            names = spec[key].rstrip("，,；;")
+            yield key, label + "：" + names + ("" if names.endswith("。") else "。")
+    if spec.get("yinfa_org") or spec.get("yinfa_date"):
+        date = spec.get("yinfa_date", "")
+        if date and not date.endswith("印发"):
+            date += "印发"
+        yield "yinfa_org/yinfa_date", "\t" + spec.get("yinfa_org", "") + "\t" + date
+
+
+def _compare_paragraphs(expected, paragraphs, section):
+    # Some python-docx versions expose a standalone page break as a newline.
+    actual = (p.text for p in paragraphs if p.text and
+              not p._p.xpath('./w:r/w:br[@w:type="page"]'))
+    for path, text in expected:
+        if next(actual, None) != text.replace("\r", "\n"):
+            raise ValueError(f"回读核验失败，{path} 文字或顺序不一致")
+    if next(actual, None) is not None:
+        raise ValueError(f"回读核验失败，{section} 出现未预期的段落")
+
+
+def verify_saved(path, spec):
+    """Compare the saved DOCX to the prepared input, including the floating footer table."""
+    doc = Document(path)
+    _compare_paragraphs(_expected_paragraphs(spec), doc.paragraphs, "正文")
+    cells = (p for table in doc.tables for row in table.rows for cell in row.cells
+             for p in cell.paragraphs)
+    _compare_paragraphs(_expected_banji(spec), cells, "版记")
+
+
+def save_verified(spec, out, *, strict=False):
+    """Commit only a verified document. On any failure preserve the previous file."""
+    prepared = prepare_spec(spec, strict=strict)
+    doc = _build_document(prepared)
+    directory = os.path.dirname(os.path.abspath(out))
+    os.makedirs(directory, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=directory, suffix=".docx", delete=False) as tmp:
+        path = tmp.name
+    try:
+        doc.save(path)
+        verify_saved(path, prepared)
+        os.replace(path, out)
+    finally:
+        if os.path.exists(path):
+            os.remove(path)
+
+
 DEMO = {
-    "output": "outputs/示例-请示.docx",
-    "red_header": "××县教育局文件",
-    "wenhao": "×教〔2026〕1号",
-    "signer": "×××",
-    "title": "××县教育局关于追加2026年\n学校食堂改造经费的请示",
-    "zhusong": "县人民政府：",
+    "output": "outputs/示例-经费请示讨论稿.docx",
+    "red_header": "【待补：发文机关】文件",
+    "wenhao": "【待补：发文字号】",
+    "signer": "【待补：签发人】",
+    "title": "【待补：发文机关】关于追加\n场馆维修经费的请示\n（讨论稿）",
+    "zhusong": "【待补：有权审批的上级机关】：",
     "body": [
-        {"text": "为改善全县中小学食堂就餐条件，根据《××》，我局……。现将有关情况请示如下。"},
-        {"h1": "一、项目进展情况。", "text": "……"},
-        {"h1": "二、资金缺口情况。", "text": "……"},
-        {"text": "为此，特请示追加经费……万元。"},
+        {"text": "为解决【待补：场馆存在的问题】，拟开展【待补：维修范围和内容】。"},
+        {"text": "项目经费初步估算约为【待补：估算总额】万元。现有资金安排及缺口详见附件。"},
+        {"text": "现申请追加场馆维修经费【待补：本次申请追加金额】万元。"},
         {"text": "妥否，请批复。"}
     ],
-    "fujian": ["2026年学校食堂改造项目经费测算表"],
-    "signoff_name": "××县教育局",
-    "signoff_date": "2026年×月×日",
-    "fuzhu": "（联系人：×××　电话：×××）",
-    "chaosong": "县财政局",
-    "yinfa_org": "××县教育局办公室",
-    "yinfa_date": "2026年×月×日"
+    "attachments": [{
+        "title": "场馆维修经费测算说明",
+        "body": [
+            {"text": "测算依据及口径：【待补：依据、范围、单价及数量】。"},
+            {"text": "初步估算总额约为【待补：估算总额】万元。"},
+            {"text": "已安排及其他已落实资金合计【待补：可用金额】万元。"},
+            {"text": "预计资金缺口约为【待补：预计缺口】万元。"},
+            {"text": "本次申请追加【待补：本次申请追加金额】万元。"}
+        ]
+    }],
+    "signoff_name": "【待补：发文机关】",
+    "signoff_date": "【待补：成文日期】",
+    "fuzhu": "（联系人：【待补：姓名】　电话：【待补：联系电话】）",
+    "yinfa_org": "【待补：印发机关】",
+    "yinfa_date": "【待补：印发日期】"
 }
 
 
@@ -548,6 +839,7 @@ def main():
     ap.add_argument("spec", nargs="?", help="JSON 规格文件路径")
     ap.add_argument("-o", "--out", help="覆盖输出路径")
     ap.add_argument("--demo", metavar="PATH", help="写一份示例 JSON 到 PATH")
+    ap.add_argument("--strict", action="store_true", help="顶层未知字段也中止导出")
     args = ap.parse_args()
 
     if args.demo:
@@ -558,16 +850,17 @@ def main():
     if not args.spec:
         ap.error("需要提供 JSON 规格文件（或用 --demo 生成示例）")
 
-    with open(args.spec, "r", encoding="utf-8-sig") as f:   # 兼容 PowerShell 写出的带 BOM 文件
-        spec = json.load(f)
-    out = args.out or spec.get("output")
-    if not out:
-        ap.error("未指定输出路径（JSON 的 output 或 -o）")
-
-    d = os.path.dirname(os.path.abspath(out))
-    if d and not os.path.isdir(d):
-        os.makedirs(d, exist_ok=True)
-    build(spec).save(out)
+    try:
+        with open(args.spec, "r", encoding="utf-8-sig") as f:
+            spec = load_spec(f)
+        check_object(spec, "$")
+        out = args.out or spec.get("output")
+        check_text(out, "output（或 -o）", required=True)
+        if os.path.normcase(os.path.realpath(args.spec)) == os.path.normcase(os.path.realpath(out)):
+            raise ValueError("output 必须与输入 JSON 分开")
+        save_verified(spec, out, strict=args.strict)
+    except (OSError, ValueError, BadZipFile, PackageNotFoundError, OverflowError) as exc:
+        ap.error(str(exc))
     print("SAVED:", out)
 
 
