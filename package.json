@@ -1,6 +1,7 @@
 {
   "name": "wow-gongwen-writing",
   "version": "0.4.0",
+  "gongwenBuild": "notes.1",
   "description": "DeepSeek Harness plugin that registers the 公文写作（政府口径） skill: statutory and routine Chinese government documents, GB/T 9704-2012 layout checks, and a .docx exporter.",
   "type": "module",
   "main": "index.js",

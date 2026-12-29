@@ -78,6 +78,7 @@ test('the packaged references, templates and exporter are all present', () => {
   assert.deepEqual(readdirSync(join(RESOURCE_DIR, 'references')).sort(), [
     'argument-and-logic.md',
     'audience-and-scenario.md',
+    'citations-and-notes.md',
     'craft-principles.md',
     'export-docx-notes.md',
     'format-gbt9704.md',

@@ -9,6 +9,16 @@ export_docx.py — 通用公文 → Word(.docx) 导出器（GB/T 9704-2012 近�
     uv run --with python-docx python export_docx.py spec.json
     uv run --with python-docx python export_docx.py --strict spec.json -o 目标.docx
     uv run --with python-docx python export_docx.py --demo demo.json
+    uv run --with python-docx python export_docx.py --demo-notes notes.json
+    uv run --with python-docx python export_docx.py --source-docx 原稿.docx 注释.json -o 新稿.docx
+
+已有文稿增注模式（与以下新稿规格分开）：
+  {"annotations":[{"after":"原稿中唯一出现的完整短语","footnote":"口径说明"},
+                  {"after":"另一处短语","endnote":"出处"}]}
+  after 为精确文本，不是正则式。每条只选一种注释，按正文位置排号。
+  仅为普通段落文字增注，不重排、改写或删除原注。无需提供全文，必须另存。
+  遇到重名锚点、修订、域、保护、签名或底部浮动版记等结构，在 Word 副本上另行核实。
+  新建稿件同时有脚注或尾注与版记时，版记独立成节另面排，避免压住注释。
 
 页面（按 GB/T 9704-2012）：A4；天头 37mm、订口 28mm，版心 156mm×225mm；
 文档网格每页 22 行、每行 28 字；正文仿宋_GB2312 三号，行距固定 28.95 磅。
@@ -63,6 +73,11 @@ JSON 规格（按需提供要素，互斥字段只能选一项，示意注释和
 
 正文块类型：
   {"text": "..."}                  普通正文段（仿宋三号，首行缩进2字，两端对齐）
+  {"runs": ["被注文字", {"footnote": "统计口径说明"}, "后文", {"endnote": "出处"}, "。"]}
+  runs 适用于正文和附件正文。与 text 二选一，可接一个 h1/h2/h3 同段标题。
+  第一项为非空文字。其后可交替写非空文字与单键注释对象，标注紧随所指文字。
+  只在要求或有依据需加注时用。脚注、尾注原生自动编号，各自按全文顺序排列。
+  不在正文手填上标，不把 fuzhu（公文附注）当作尾注。脚注/尾注均不自动推断出处。
   {"h1": "一、…", "text": "..."}    一级标题（黑体三号）+ 可选同段正文
   {"h2": "（一）…", "text": "..."}  二级标题（楷体三号）+ 可选同段正文
   {"h3": "1.…", "text": "..."}      三级标题（仿宋三号加粗）+ 可选同段正文
@@ -106,13 +121,21 @@ import os
 import re
 import sys
 import tempfile
-from zipfile import BadZipFile
+from zipfile import BadZipFile, ZipFile, ZIP_DEFLATED
+from copy import deepcopy
+from lxml import etree
 from docx import Document
 from docx.opc.exceptions import PackageNotFoundError
 from docx.shared import Pt, Mm, RGBColor
 from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_TAB_ALIGNMENT, WD_BREAK
 from docx.oxml.ns import qn
-from docx.oxml import OxmlElement
+from docx.oxml import OxmlElement, parse_xml
+from docx.opc.constants import CONTENT_TYPE as CT, RELATIONSHIP_TYPE as RT
+from docx.opc.packuri import PackURI
+from docx.opc.part import XmlPart
+from docx.enum.style import WD_STYLE_TYPE
+from docx.enum.section import WD_SECTION
+from docx.text.paragraph import Paragraph
 
 RED = RGBColor(0xFF, 0x00, 0x00)
 ALIGN = {"left": WD_ALIGN_PARAGRAPH.LEFT, "center": WD_ALIGN_PARAGRAPH.CENTER,
@@ -144,7 +167,11 @@ KNOWN_KEYS = {
 BOOL_KEYS = {"red_line", "seal", "page_number"}
 HEADINGS = ("h1", "h2", "h3")
 PLAIN_STYLE = {"align", "font", "size", "bold", "color", "no_indent", "line"}
-KNOWN_BLOCK_KEYS = PLAIN_STYLE | {"text", *HEADINGS, "plain", "pagebreak"}
+KNOWN_BLOCK_KEYS = PLAIN_STYLE | {"text", "runs", *HEADINGS, "plain", "pagebreak"}
+NOTE_TYPES = {
+    "footnote": (CT.WML_FOOTNOTES, RT.FOOTNOTES, "decimal", "pageBottom"),
+    "endnote": (CT.WML_ENDNOTES, RT.ENDNOTES, "lowerRoman", "docEnd"),
+}
 ILLEGAL_XML = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]")
 
 
@@ -189,6 +216,23 @@ def check_text(value, path, required=False):
         raise ValueError(f"{path} 不能为空")
 
 
+def check_runs(items, path):
+    if not isinstance(items, list) or not items:
+        raise ValueError(f"{path} 应为非空行内内容数组")
+    for i, item in enumerate(items):
+        loc = f"{path}[{i}]"
+        if isinstance(item, str):
+            check_text(item, loc, required=True)
+            continue
+        check_object(item, loc, NOTE_TYPES)
+        if len(item) != 1:
+            raise ValueError(f"{loc} 须只含 footnote 或 endnote 一个字段")
+        kind, text = next(iter(item.items()))
+        check_text(text, f"{loc}.{kind}", required=True)
+        if not i:
+            raise ValueError(f"{loc} 缺少被注文字，请将标注紧跟在所指文字之后")
+
+
 def check_blocks(blocks, path):
     if not isinstance(blocks, list):
         raise ValueError(f"{path} 应为正文块数组")
@@ -197,7 +241,11 @@ def check_blocks(blocks, path):
         check_object(block, loc, KNOWN_BLOCK_KEYS)
         for key, value in block.items():
             field = f"{loc}.{key}"
-            if key in {"pagebreak", "bold", "no_indent"}:
+            if key == "runs":
+                if any(k in block for k in ("plain", "text", "pagebreak")):
+                    raise ValueError(f"{field} 不能与 text、plain 或 pagebreak 混用")
+                check_runs(value, field)
+            elif key in {"pagebreak", "bold", "no_indent"}:
                 if not isinstance(value, bool):
                     raise ValueError(f"{field} 应为布尔值")
             elif key in {"size", "line"}:
@@ -223,7 +271,7 @@ def check_blocks(blocks, path):
             for style in block:
                 if style in PLAIN_STYLE:
                     raise ValueError(f"{loc}.{style} 仅可用于 plain 块")
-            if "text" not in block and not heads:
+            if "text" not in block and "runs" not in block and not heads:
                 raise ValueError(f"{loc} 缺少正文、标题、自由行或分页")
 
 
@@ -295,6 +343,9 @@ def prepare_spec(spec, *, strict=False):
     check_object(spec, "$")
     unknown = set(spec) - KNOWN_KEYS
     if unknown:
+        misplaced = unknown & {"footnotes", "endnotes", "notes", "runs", *NOTE_TYPES}
+        if misplaced:
+            raise ValueError("注释须写在正文块的 runs 中，不能放在顶层：" + ", ".join(sorted(misplaced)))
         if strict:
             raise ValueError("顶层未知字段：" + ", ".join(sorted(unknown)))
         warn("unknown key(s) %s ignored -- see the JSON contract in this script's docstring" % sorted(unknown))
@@ -504,7 +555,78 @@ def build_header(doc, spec, fonts):
     return last is not None
 
 
-def render_blocks(doc, blocks, fonts):
+def _node(tag, **attrs):
+    node = OxmlElement("w:" + tag)
+    for key, value in attrs.items():
+        node.set(qn("w:" + key), str(value))
+    return node
+
+
+class NativeNotes:
+    """Document-local numbering across body and attachments. Leave plain documents alone."""
+
+    def __init__(self, doc, fonts):
+        self.doc, self.fonts = doc, fonts
+        self.texts = {kind: [] for kind in NOTE_TYPES}
+
+    def reference(self, paragraph, item):
+        kind, text = next(iter(item.items()))
+        texts = self.texts[kind]
+        texts.append(text)
+        if len(texts) == 1:
+            styles = self.doc.styles
+            ref = styles.add_style(kind.title() + " Reference", WD_STYLE_TYPE.CHARACTER)
+            ref.font.superscript = True
+            style = styles.add_style(kind.title() + " Text", WD_STYLE_TYPE.PARAGRAPH)
+            style.base_style = styles["Normal"]
+            style.font.size = Pt(10.5)
+            style.paragraph_format.line_spacing = Pt(16)
+            style.paragraph_format.space_after = Pt(0)
+            style.paragraph_format.space_before = Pt(0)
+        run = paragraph.add_run(style=kind.title() + " Reference")
+        run._r.append(_node(kind + "Reference", id=len(texts)))
+
+    def _paragraph(self, note):
+        p = Paragraph(_node("p"), self.doc)
+        note.append(p._p)
+        p._p.get_or_add_pPr().append(_node("snapToGrid", val=0))
+        return p
+
+    def finish(self, separate_imprint):
+        # In settings.xml footnotePr precedes endnotePr, both precede compat.
+        settings = self.doc.settings.element
+        for kind, texts in self.texts.items():
+            if not texts:
+                continue
+            content_type, rel, fmt, pos = NOTE_TYPES[kind]
+            if separate_imprint and kind == "endnote":
+                pos = "sectEnd"
+            root = _node(kind + "s")
+            props = _node(kind + "Pr")
+            for tag, value in (("pos", pos), ("numFmt", fmt), ("numStart", 1),
+                               ("numRestart", "continuous")):
+                props.append(_node(tag, val=value))
+            for idx, special in ((-1, "separator"), (0, "continuationSeparator")):
+                props.append(_node(kind, id=idx))
+                note = _node(kind, id=idx, type=special)
+                root.append(note)
+                p = self._paragraph(note)
+                p.paragraph_format.line_spacing = Pt(12)
+                p.add_run()._r.append(_node(special))
+            settings.insert_element_before(props, "w:compat", "w:rsids")
+            for idx, text in enumerate(texts, 1):
+                note = _node(kind, id=idx)
+                root.append(note)
+                p = self._paragraph(note)
+                p.style = kind.title() + " Text"
+                p.add_run(style=kind.title() + " Reference")._r.append(_node(kind + "Ref"))
+                add_run(p, " " + text, self.fonts["body"], 10.5)
+            part = XmlPart(PackURI(f"/word/{kind}s.xml"), content_type,
+                           root, self.doc.part.package)
+            self.doc.part.relate_to(part, rel)
+
+
+def render_blocks(doc, blocks, fonts, notes):
     for blk in blocks:
         if blk.get("pagebreak"):
             doc.add_paragraph().add_run().add_break(WD_BREAK.PAGE)
@@ -518,14 +640,14 @@ def render_blocks(doc, blocks, fonts):
                     size, blk.get("bold", False), color)
             continue
         head_key = next((k for k in HEADINGS if k in blk), None)
+        p = new_para(doc, "justify", first_indent=2)
         if head_key:
-            p = new_para(doc, "justify", first_indent=2)
             add_run(p, blk[head_key], fonts[head_key], bold=(head_key == "h3"))
-            if blk.get("text"):
-                add_run(p, blk["text"], fonts["body"])
-        elif "text" in blk:
-            p = new_para(doc, "justify", first_indent=2)
-            add_run(p, blk["text"], fonts["body"])
+        for item in blk.get("runs", [blk.get("text", "")]):
+            if isinstance(item, dict):
+                notes.reference(p, item)
+            elif item:
+                add_run(p, item, fonts["body"])
 
 
 def render_title(doc, text, fonts, new_page=False):
@@ -597,6 +719,10 @@ def render_signoff(doc, spec, fonts):
     if date:
         p = new_para(doc, "right"); set_ind(p, right=max(pd, 0))
         add_run(p, date, fonts["body"])
+
+
+def _has_imprint(spec):
+    return any(spec.get(k) for k in ("chaosong", "fensong", "yinfa_org", "yinfa_date"))
 
 
 def render_banji(doc, spec, fonts):
@@ -690,7 +816,8 @@ def _build_document(spec):
     elif spec.get("title") or has_header:
         blank(doc)                            # 无主送（纪要、简报等）时正文前空一行
 
-    render_blocks(doc, spec.get("body", []), fonts)
+    notes = NativeNotes(doc, fonts)
+    render_blocks(doc, spec.get("body", []), fonts, notes)
     render_fujian(doc, spec.get("fujian"), fonts)
     render_attendees(doc, spec, fonts)
     render_signoff(doc, spec, fonts)
@@ -708,8 +835,17 @@ def _build_document(spec):
             blank(doc)
         render_title(doc, att["title"], fonts, new_page=not att["label"])
         blank(doc)
-        render_blocks(doc, att["body"], fonts)
+        render_blocks(doc, att["body"], fonts, notes)
 
+    # Floating tables at the bottom margin do not reliably reserve space for
+    # Word's footnote area. Keep notes in section one and the imprint on its own page.
+    separate = any(notes.texts.values()) and _has_imprint(spec)
+    notes.finish(separate)
+    if separate:
+        doc.add_section(WD_SECTION.NEW_PAGE)
+        boundary = doc.paragraphs[-1]
+        boundary.paragraph_format.line_spacing = Pt(1)
+        boundary._p.get_or_add_pPr().insert(0, _node("snapToGrid", val=0))
     render_banji(doc, spec, fonts)
     return doc
 
@@ -717,6 +853,7 @@ def _build_document(spec):
 def _expected_blocks(blocks, path):
     for i, block in enumerate(blocks):
         text = "".join(block.get(k, "") for k in (*HEADINGS, "text", "plain"))
+        text += "".join(item for item in block.get("runs", []) if isinstance(item, str))
         if text:
             yield f"{path}[{i}]", text
 
@@ -777,6 +914,70 @@ def _compare_paragraphs(expected, paragraphs, section):
         raise ValueError(f"回读核验失败，{section} 出现未预期的段落")
 
 
+def _verify_notes(doc, spec):
+    """Match each marker to its paragraph, character offset and native note text."""
+    parts = [("body", spec.get("body", []))]
+    parts.extend((a["source"] + ".body", a["body"]) for a in spec["attachments"])
+    annotated = {f"{base}[{i}]": b for base, blocks in parts
+                 for i, b in enumerate(blocks) if "runs" in b}
+    expected = {k: [] for k in NOTE_TYPES}
+    tags = {qn("w:" + k + "Reference"): k for k in NOTE_TYPES}
+    paths = iter(name for name, _ in _expected_paragraphs(spec))
+    for para in doc.paragraphs:
+        page = para._p.xpath('./w:r/w:br[@w:type="page"]')
+        name = next(paths, "") if para.text and not page else ""
+        want, got = [], []
+        if name in annotated:
+            block = annotated[name]
+            offset = sum(len(block.get(key, "")) for key in HEADINGS)
+            for i, item in enumerate(block["runs"]):
+                if isinstance(item, str):
+                    offset += len(item)
+                    continue
+                kind, text = next(iter(item.items()))
+                expected[kind].append((f"{name}.runs[{i}].{kind}", text))
+                want.append((offset, kind, str(len(expected[kind]))))
+        if want or para._p.xpath('.//w:footnoteReference | .//w:endnoteReference'):
+            offset = 0
+            for elem in para._p.iter():
+                if elem.tag in tags:
+                    got.append((offset, tags[elem.tag], elem.get(qn("w:id"))))
+                elif elem.tag == qn("w:t"):
+                    offset += len(elem.text or "")
+                elif elem.tag in (qn("w:br"), qn("w:cr"), qn("w:tab")):
+                    offset += 1
+        if want != got:
+            raise ValueError(f"回读核验失败，{name} 注释位置或编号不一致")
+    for kind, entries in expected.items():
+        mime, rel, fmt, pos = NOTE_TYPES[kind]
+        if kind == "endnote" and _has_imprint(spec):
+            pos = "sectEnd"
+        links = [r for r in doc.part.rels.values() if r.reltype == rel]
+        if len(links) != int(bool(entries)) or any(r.is_external for r in links):
+            raise ValueError(f"回读核验失败，{kind} 关联不一致")
+        if not entries:
+            continue
+        part = links[0].target_part
+        root = parse_xml(part.blob)
+        if part.content_type != mime or root.tag != qn("w:" + kind + "s"):
+            raise ValueError(f"回读核验失败，{kind} 部件类型不符")
+        props = doc.settings.element.find(qn("w:" + kind + "Pr"))
+        for key, value in (("pos", pos), ("numFmt", fmt), ("numRestart", "continuous"), ("numStart", "1")):
+            node = props.find(qn("w:" + key)) if props is not None else None
+            if node is None or node.get(qn("w:val")) != value:
+                raise ValueError(f"回读核验失败，{kind} 的 {key} 设置不符")
+        notes = {n.get(qn("w:id")): n for n in root.findall(qn("w:" + kind))}
+        if len(notes) != len(entries) + 2 or len(root) != len(notes):
+            raise ValueError(f"回读核验失败，{kind} 编号重复或数量异常")
+        for i, (field, value) in enumerate(entries, 1):
+            n = notes.get(str(i))
+            if n is None or len(list(n.iter(qn("w:" + kind + "Ref")))) != 1:
+                raise ValueError(f"回读核验失败，{field} 缺失或引用异常")
+            lines = [Paragraph(p, doc).text for p in n.findall(qn("w:p"))]
+            if lines != [" " + value.replace("\r", "\n")]:
+                raise ValueError(f"回读核验失败，{field} 注文不一致")
+
+
 def verify_saved(path, spec):
     """Compare the saved DOCX to the prepared input, including the floating footer table."""
     doc = Document(path)
@@ -784,6 +985,7 @@ def verify_saved(path, spec):
     cells = (p for table in doc.tables for row in table.rows for cell in row.cells
              for p in cell.paragraphs)
     _compare_paragraphs(_expected_banji(spec), cells, "版记")
+    _verify_notes(doc, spec)
 
 
 def save_verified(spec, out, *, strict=False):
@@ -801,6 +1003,29 @@ def save_verified(spec, out, *, strict=False):
     finally:
         if os.path.exists(path):
             os.remove(path)
+
+
+NOTES_DEMO = {
+    "output": "outputs/示例-公文核稿与注释.docx",
+    "title": "公文核稿中的附注、脚注和尾注",
+    "body": [
+        {"plain": "业务学习材料", "align": "center", "no_indent": True, "size": 14},
+        {"h1": "一、哪些内容应当留在正文里"},
+        {"runs": ["核稿时，应检查引文和数字是否准确", {"endnote": "《党政机关公文处理工作条例》第二十条第（四）项。"},
+                  "。涉及办理对象、截止日期和审批条件的内容，宜在正文里直接写明。"]},
+        {"h1": "二、什么时候使用公文附注"},
+        {"runs": ["说明印发传达范围等事项，可使用公文附注",
+                  {"endnote": "《党政机关公文处理工作条例》第九条第（十四）项及 GB/T 9704—2012《党政机关公文格式》第 7.3.6 条。"},
+                  "。如有附注，在成文日期下一行左空二字，加圆括号编排。"]},
+        {"h1": "三、怎样给研究材料加注"},
+        {"runs": ["解释统计口径时，可在指标后加脚注",
+                  {"footnote": "例如，“人次”允许同一个人多次计入，不能直接视为去重人数。"},
+                  "。读者需要集中查阅的文件出处可列为尾注。"]},
+        {"runs": ["注释随相关文字移动，改稿后还要复核原始材料",
+                  {"footnote": "先核对统计时点、对象和单位，再检查正文结论是否仍有依据。"},
+                  "，确认原注仍能支持修改后的表述。"]},
+    ],
+}
 
 
 DEMO = {
@@ -834,18 +1059,185 @@ DEMO = {
 }
 
 
+def _annotation_targets(body, requests):
+    """Find exact matches first. Split runs right-to-left only after all anchors are unique."""
+    paragraphs = list(body.iter(qn("w:p")))
+    text = ["".join(t.text or "" for t in p.iter(qn("w:t"))) for p in paragraphs]
+    groups = {}
+    for i, req in enumerate(requests):
+        path = f"annotations[{i}]"
+        check_object(req, path, {"after", *NOTE_TYPES})
+        after = req.get("after")
+        check_text(after, path + ".after", required=True)
+        item = {k: req[k] for k in NOTE_TYPES if k in req}
+        if len(item) != 1:
+            raise ValueError(f"{path} 只可选 footnote 或 endnote 一项")
+        kind, value = next(iter(item.items()))
+        check_text(value, path + "." + kind, required=True)
+        hits = [(j, m.start() + len(after)) for j, line in enumerate(text)
+                for m in re.finditer("(?=" + re.escape(after) + ")", line)]
+        if len(hits) != 1:
+            raise ValueError(f"{path}.after 在正文中匹配 {len(hits)} 次，请给出唯一的连续文字")
+        j, end = hits[0]
+        p = paragraphs[j]
+        if p.getparent() is not body or any(e.tag not in {qn("w:pPr"), qn("w:r"),
+                qn("w:proofErr"), qn("w:bookmarkStart"), qn("w:bookmarkEnd")} for e in p):
+            raise ValueError(f"{path}.after 所在段落含复杂结构，请在 Word 副本中增注")
+        used = 0
+        for t in p.iter(qn("w:t")):
+            if used + len(t.text or "") >= end:
+                r = t.getparent()
+                if r.getparent() is not p or len(r.findall(qn("w:t"))) != 1 or any(
+                        e.tag not in (qn("w:rPr"), qn("w:t")) for e in r):
+                    raise ValueError(f"{path}.after 不能安全拆分此文字单元")
+                groups.setdefault((j, end), (r, end - used, []))[2].append(item)
+                break
+            used += len(t.text or "")
+    return [groups[key] for key in sorted(groups)]
+
+
+def _splice_marker(run, offset, markers):
+    text = run.find(qn("w:t"))
+    if offset < len(text.text):
+        right = deepcopy(run)
+        rt = right.find(qn("w:t"))
+        rt.text, text.text = text.text[offset:], text.text[:offset]
+        for node in (text, rt):
+            node.set(qn("xml:space"), "preserve")
+        run.addnext(right)
+    for marker in reversed(markers):
+        run.addnext(marker)
+
+
+def _xml_bytes(root):
+    return etree.tostring(root, encoding="UTF-8", xml_declaration=True, standalone=True)
+
+
+def annotate_copy(source, spec, out):
+    """Add notes to an existing DOCX without rebuilding the source from paragraph text."""
+    check_object(spec, "$", {"annotations", "output"})
+    requests = spec.get("annotations")
+    if not isinstance(requests, list) or not requests:
+        raise ValueError("annotations 应为非空增注数组")
+    if os.path.exists(out) or os.path.normcase(os.path.realpath(source)) == os.path.normcase(os.path.realpath(out)):
+        raise ValueError("原稿增注请另选尚不存在的输出文件名")
+    with ZipFile(source) as z:
+        names = z.namelist()
+        required = {"word/document.xml", "word/styles.xml", "word/settings.xml",
+                    "[Content_Types].xml", "word/_rels/document.xml.rels"}
+        if (not required.issubset(names) or len(names) != len(set(names)) or
+                any(n.lower().startswith("_xmlsignatures/") or n.lower().endswith("vbaproject.bin") for n in names)):
+            raise ValueError("仅支持未签名、无宏的标准 DOCX 文件")
+        data = {n: z.read(n) for n in names}
+    xml = {k: parse_xml(data[k]) for k in required}
+    main = xml["word/document.xml"]
+    settings = xml["word/settings.xml"]
+    if main.tag != qn("w:document") or any(settings.find(qn("w:" + tag)) is not None
+            for tag in ("documentProtection", "writeProtection", "trackRevisions")):
+        raise ValueError("原稿格式、保护或修订状态需要在 Word 副本中核对")
+    if any(main.find(".//" + qn("w:" + tag)) is not None
+           for tag in ("ins", "del", "moveFrom", "moveTo", "altChunk")):
+        raise ValueError("原稿含修订或外部内容，请在 Word 副本中核对")
+    if main.xpath('.//w:tblpPr[@w:tblpYSpec="bottom"]'):
+        raise ValueError("原稿有底部浮动表格，增注可能遮挡版记。请在 Word 副本中处理或用新稿模式分节排版")
+    targets = _annotation_targets(main.body, requests)
+    # Reuse the new-document writer for the added note bodies, markers and styles.
+    sample = build({"body": [{"runs": ["x", *items]} for _, _, items in targets]})
+    markers = [[run._r for run in p.runs[1:]] for p in sample.paragraphs]
+    rels = xml["word/_rels/document.xml.rels"]
+    types = xml["[Content_Types].xml"]
+    styles = xml["word/styles.xml"]
+    existing = {s.get(qn("w:styleId")) for s in styles}
+    touched = {"word/document.xml"}
+    for kind, (mime, rel, _, _) in NOTE_TYPES.items():
+        path = f"word/{kind}s.xml"
+        targets_for_kind = [a for a in rels if a.get("Type") == rel]
+        if path in data or targets_for_kind:
+            if (path not in data or len(targets_for_kind) != 1 or
+                    targets_for_kind[0].get("Target") not in (kind + "s.xml", "/" + path)
+                    or targets_for_kind[0].get("TargetMode") == "External"):
+                raise ValueError(f"原稿 {kind} 的关联异常，已停止")
+            xml[path] = parse_xml(data[path])
+            if xml[path].tag != qn("w:" + kind + "s"):
+                raise ValueError(f"原稿 {kind} 部件类型不符")
+        if not any(r.reltype == rel for r in sample.part.rels.values()):
+            continue
+        generated = sample.part.part_related_by(rel).element
+        if path not in data:
+            rid = 1
+            while any(r.get("Id") == f"rId{rid}" for r in rels):
+                rid += 1
+            etree.SubElement(rels, rels[0].tag, Id=f"rId{rid}", Type=rel, Target=kind + "s.xml")
+            etree.SubElement(types, "{http://schemas.openxmlformats.org/package/2006/content-types}Override",
+                             PartName="/" + path, ContentType=mime)
+            touched.update(("word/_rels/document.xml.rels", "[Content_Types].xml"))
+            xml[path] = _node(kind + "s")
+            for n in generated:
+                if n.get(qn("w:type")) is not None:
+                    xml[path].append(deepcopy(n))
+            prop = qn("w:" + kind + "Pr")
+            if settings.find(prop) is None:
+                settings.insert_element_before(deepcopy(sample.settings.element.find(prop)),
+                    *(["w:endnotePr"] if kind == "footnote" else []), "w:compat", "w:rsids", "m:mathPr")
+                touched.add("word/settings.xml")
+        for suffix in ("Reference", "Text"):
+            sid = kind.title() + suffix
+            if sid not in existing:
+                styles.append(deepcopy(sample.styles[kind.title() + " " + suffix].element))
+                touched.add("word/styles.xml")
+        part = xml[path]
+        last = max([0] + [int(e.get(qn("w:id"))) for e in part.findall(qn("w:" + kind))])
+        for n in generated:
+            if n.get(qn("w:type")) is None:
+                added = deepcopy(n)
+                added.set(qn("w:id"), str(last + int(n.get(qn("w:id")))))
+                part.append(added)
+        for row in markers:
+            for r in row:
+                m = r.find(qn("w:" + kind + "Reference"))
+                if m is not None:
+                    m.set(qn("w:id"), str(last + int(m.get(qn("w:id")))))
+        touched.add(path)
+    for (run, offset, _), row in reversed(list(zip(targets, markers))):
+        _splice_marker(run, offset, row)
+    for part in touched:
+        data[part] = _xml_bytes(xml[part])
+    # Create exclusively. A failed check cannot overwrite the input or a pre-existing output.
+    os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
+    with open(out, "xb") as stream:
+        try:
+            with ZipFile(stream, "w", ZIP_DEFLATED) as z:
+                for filename, payload in data.items():
+                    z.writestr(filename, payload)
+            stream.flush()
+            with ZipFile(out) as z:
+                if set(z.namelist()) != set(data) or any(z.read(k) != v for k, v in data.items()):
+                    raise ValueError("增注稿回读核验失败")
+            Document(out)
+        except BaseException:
+            stream.close()
+            os.remove(out)
+            raise
+
+
 def main():
     ap = argparse.ArgumentParser(description="通用公文 → Word 导出器")
     ap.add_argument("spec", nargs="?", help="JSON 规格文件路径")
     ap.add_argument("-o", "--out", help="覆盖输出路径")
-    ap.add_argument("--demo", metavar="PATH", help="写一份示例 JSON 到 PATH")
+    ap.add_argument("--source-docx", help="在现有 DOCX 副本中按唯一文字增注，须另存")
+    demos = ap.add_mutually_exclusive_group()
+    demos.add_argument("--demo", metavar="PATH", help="写一份示例 JSON 到 PATH")
+    demos.add_argument("--demo-notes", metavar="PATH", help="生成脚注与尾注的混排示例 JSON")
     ap.add_argument("--strict", action="store_true", help="顶层未知字段也中止导出")
     args = ap.parse_args()
 
-    if args.demo:
-        with open(args.demo, "w", encoding="utf-8") as f:
-            json.dump(DEMO, f, ensure_ascii=False, indent=2)
-        print("DEMO written:", args.demo); return
+    if args.demo or args.demo_notes:
+        if args.source_docx:
+            ap.error("示例模式与 --source-docx 不能一起使用")
+        example = args.demo or args.demo_notes
+        with open(example, "w", encoding="utf-8") as f:
+            json.dump(NOTES_DEMO if args.demo_notes else DEMO, f, ensure_ascii=False, indent=2)
+        print("DEMO written:", example); return
 
     if not args.spec:
         ap.error("需要提供 JSON 规格文件（或用 --demo 生成示例）")
@@ -858,7 +1250,10 @@ def main():
         check_text(out, "output（或 -o）", required=True)
         if os.path.normcase(os.path.realpath(args.spec)) == os.path.normcase(os.path.realpath(out)):
             raise ValueError("output 必须与输入 JSON 分开")
-        save_verified(spec, out, strict=args.strict)
+        if args.source_docx:
+            annotate_copy(args.source_docx, spec, out)
+        else:
+            save_verified(spec, out, strict=args.strict)
     except (OSError, ValueError, BadZipFile, PackageNotFoundError, OverflowError) as exc:
         ap.error(str(exc))
     print("SAVED:", out)

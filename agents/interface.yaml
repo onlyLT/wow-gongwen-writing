@@ -1,7 +1,7 @@
 # 跨平台打包接口。兼容性配置沿用原适配器，按目标平台处理技能发现。
 interface:
   display_name: "公文写作（政府口径）"
-  short_description: "按办文用途起草和核稿，核对权限、事实与政策条件，支持公文 Word 排版"
+  short_description: "按办文用途起草和核稿，核对事实与政策，支持 Word 排版、脚注、尾注和引用核验"
   default_prompt: "请用 $wow-gongwen-writing 根据可用的非敏感材料，判断办文方式，按用途起草并指出影响使用的待核事项。"
 compatibility:
   canonical_format: "agent-skills"
@@ -26,6 +26,7 @@ compatibility:
 
 skill: wow-gongwen-writing
 version: "0.4.0"
+build: "notes.1"
 mode: production
 owner: 用户（体制内文秘/办公室）
 review_cadence: 需求驱动
@@ -51,7 +52,7 @@ output_contract:
   - stage: 改稿与核稿
     produces: 按授权范围给修改稿或分级意见。局部修改直接给所需片段
   - stage: 排版与交付
-    produces: 按需导出 Word，回读内容，说明实际检查范围及未完成事项
+    produces: 按需导出 Word，区分附注、脚注和尾注，核对引用位置与内容，说明实际检查范围
 
 out_of_scope:
   - 涉密或敏感材料在非涉密模型中处理
@@ -61,6 +62,7 @@ out_of_scope:
 references:
   - references/argument-and-logic.md
   - references/audience-and-scenario.md
+  - references/citations-and-notes.md
   - references/craft-principles.md
   - references/export-docx-notes.md
   - references/format-gbt9704.md

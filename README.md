@@ -1,6 +1,6 @@
 # 公文写作助手 · wow-gongwen-writing
 
-**v0.4.0**　正式版 · [技能入口](SKILL.md) · [办文任务回归](test/acceptance.md)
+**v0.4.0**　注释更新 `notes.1` · [技能入口](SKILL.md) · [办文任务回归](test/acceptance.md)
 
 为政府办公室、文秘和业务科室提供起草、整理、改稿、核稿和 Word 排版辅助。覆盖 15 种法定公文和 10 类事务性材料。按用途确定重点，按材料能证明的范围落笔。
 
@@ -57,6 +57,20 @@
 
 </details>
 
+## 公文附注、脚注和尾注
+
+`v0.4.0` 的 `notes.1` 构建支持 Word 原生脚注、尾注和已有稿件增注。可核对 `manifest.json` 的 `build` 字段区分同版本构建。
+
+| 使用场景 | 推荐做法 |
+|---|---|
+| 说明整件公文的印发传达范围 | 用公文附注 `fuzhu`，成文日期下一行左空二字，加圆括号 |
+| 解释调研报告中的统计口径、术语或样本边界 | 在对应文字后加脚注，读者可在页底查看说明 |
+| 政策研究或审阅稿需要集中列明文件依据 | 在对应结论后加尾注，由 Word 在文末汇集 |
+
+正式新稿默认不加脚注、尾注。依据、适用条件和审批事项在正文交代，内部核查信息不随对外稿发送。详见[注释与引用规则](references/citations-and-notes.md)及[新建、增注两种操作](references/export-docx-notes.md)。
+
+可直接提出“给这份调研报告补充数据口径脚注，把已核实的政策条款作为尾注，保留原有注释，另存为 Word”。缺少出处时留待补，不虚构文件、作者、网址、页码和文号。注释与版记同时存在的新稿将版记另面排，以免重叠。
+
 ## Word 导出
 
 写作本身无需安装 Python 库。导出需 `python-docx>=1.0`。先看[操作手册](references/export-docx-notes.md)和[脚本开头的 JSON 契约](scripts/export_docx.py)，示例命令从技能根目录执行，使用未占用的文件名。
@@ -64,6 +78,8 @@
 ```bash
 uv run --with python-docx python scripts/export_docx.py --demo demo.json
 uv run --with python-docx python scripts/export_docx.py --strict demo.json -o 讨论稿.docx
+uv run --with python-docx python scripts/export_docx.py --demo-notes notes.json
+uv run --with python-docx python scripts/export_docx.py --strict notes.json -o 注释示例.docx
 ```
 
 建议使用 `--strict` 拦截误写字段。脚本校验正文块和附件对应关系，核对临时文件中的文字和顺序后才替换目标。只检查输入规格包含的内容，不判断事实真伪或图文是否在转写前遗漏。合订、另附和被印发件分别用 `ordinary`、`external`、`issued`。
